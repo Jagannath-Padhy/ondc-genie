@@ -1,0 +1,285 @@
+[
+  {
+    "id": "prod_001",
+    "name": "Nike Air Max Running Shoes",
+    "description": "Premium running shoes with advanced air cushioning technology. Designed for comfort and performance during long runs and intense workouts. Features breathable mesh upper and durable rubber outsole.",
+    "price": 8999.0,
+    "currency": "INR",
+    "category": "Sports",
+    "brand": "Nike",
+    "seller_id": "seller_sports_1",
+    "images": [
+      "https://example.com/images/nike-air-max-1.jpg",
+      "https://example.com/images/nike-air-max-2.jpg"
+    ],
+    "attributes": {
+      "color": "Black/White",
+      "size": "9",
+      "material": "Synthetic mesh",
+      "type": "Running shoes",
+      "gender": "Unisex"
+    },
+    "available": true,
+    "stock_quantity": 25
+  },
+  {
+    "id": "prod_002",
+    "name": "Samsung Galaxy S23 Smartphone",
+    "description": "Latest Android smartphone with 128GB storage, advanced triple camera setup with 50MP main camera, and blazing fast 5G connectivity. Perfect for photography enthusiasts and power users.",
+    "price": 74999.0,
+    "currency": "INR",
+    "category": "Electronics",
+    "brand": "Samsung",
+    "seller_id": "seller_electronics_1",
+    "images": [
+      "https://example.com/images/samsung-s23-1.jpg",
+      "https://example.com/images/samsung-s23-2.jpg"
+    ],
+    "attributes": {
+      "storage": "128GB",
+      "color": "Phantom Black",
+      "ram": "8GB",
+      "display": "6.1 inch",
+      "camera": "50MP triple camera",
+      "battery": "3900mAh"
+    },
+    "available": true,
+    "stock_quantity": 15
+  },
+  {
+    "id": "prod_003",
+    "name": "Adidas Red Cotton T-Shirt",
+    "description": "Comfortable 100% cotton t-shirt perfect for casual wear and light workouts. Features the iconic Adidas logo and available in multiple sizes. Soft fabric that gets better with every wash.",
+    "price": 1299.0,
+    "currency": "INR",
+    "category": "Fashion",
+    "brand": "Adidas",
+    "seller_id": "seller_fashion_1",
+    "images": [
+      "https://example.com/images/adidas-red-tshirt-1.jpg"
+    ],
+    "attributes": {
+      "color": "Red",
+      "size": "L",
+      "material": "100% Cotton",
+      "fit": "Regular",
+      "gender": "Men",
+      "sleeve": "Short sleeve"
+    },
+    "available": true,
+    "stock_quantity": 50
+  },
+  {
+    "id": "prod_004",
+    "name": "Peter England Blue Formal Shirt",
+    "description": "Professional formal shirt perfect for office wear and business meetings. Made from premium wrinkle-resistant fabric that maintains its crisp appearance throughout the day. Classic cut with modern styling.",
+    "price": 1899.0,
+    "currency": "INR",
+    "category": "Fashion",
+    "brand": "Peter England",
+    "seller_id": "seller_fashion_2",
+    "images": [
+      "https://example.com/images/peter-england-blue-shirt-1.jpg",
+      "https://example.com/images/peter-england-blue-shirt-2.jpg"
+    ],
+    "attributes": {
+      "color": "Light Blue",
+      "size": "M",
+      "type": "Formal",
+      "fit": "Slim fit",
+      "collar": "Spread collar",
+      "material": "Cotton blend"
+    },
+    "available": true,
+    "stock_quantity": 30
+  },
+  {
+    "id": "prod_005",
+    "name": "Apple MacBook Air M2",
+    "description": "Ultra-thin and lightweight laptop powered by Apple's revolutionary M2 chip. Features a stunning 13.6-inch Liquid Retina display, all-day battery life, and silent operation. Perfect for professionals, students, and creatives.",
+    "price": 114900.0,
+    "currency": "INR",
+    "category": "Electronics",
+    "brand": "Apple",
+    "seller_id": "seller_electronics_2",
+    "images": [
+      "https://example.com/images/macbook-air-m2-1.jpg",
+      "https://example.com/images/macbook-air-m2-2.jpg"
+    ],
+    "attributes": {
+      "ram": "8GB",
+      "storage": "256GB SSD",
+      "color": "Silver",
+      "display": "13.6-inch Retina",
+      "processor": "Apple M2",
+      "weight": "1.24 kg"
+    },
+    "available": true,
+    "stock_quantity": 8
+  },
+  {
+    "id": "prod_006",
+    "name": "Adidas Blue Running T-Shirt",
+    "description": "High-performance running t-shirt with moisture-wicking technology. Designed for serious runners who demand comfort and style. Features reflective details for low-light visibility.",
+    "price": 1599.0,
+    "currency": "INR",
+    "category": "Sports",
+    "brand": "Adidas",
+    "seller_id": "seller_sports_1",
+    "images": [
+      "https://example.com/images/adidas-blue-running-1.jpg"
+    ],
+    "attributes": {
+      "color": "Blue",
+      "size": "L",
+      "material": "Polyester blend",
+      "technology": "Moisture-wicking",
+      "gender": "Men",
+      "type": "Running shirt"
+    },
+    "available": true,
+    "stock_quantity": 40
+  },
+  {
+    "id": "prod_007",
+    "name": "Sony WH-1000XM4 Headphones",
+    "description": "Industry-leading noise canceling headphones with exceptional sound quality. 30-hour battery life, quick charge, and premium comfort for all-day listening. Perfect for travel and work.",
+    "price": 24990.0,
+    "currency": "INR",
+    "category": "Electronics",
+    "brand": "Sony",
+    "seller_id": "seller_electronics_1",
+    "images": [
+      "https://example.com/images/sony-wh1000xm4-1.jpg",
+      "https://example.com/images/sony-wh1000xm4-2.jpg"
+    ],
+    "attributes": {
+      "color": "Black",
+      "type": "Over-ear",
+      "connectivity": "Wireless Bluetooth",
+      "noise_canceling": "Yes",
+      "battery": "30 hours",
+      "charging": "USB-C"
+    },
+    "available": true,
+    "stock_quantity": 20
+  },
+  {
+    "id": "prod_008",
+    "name": "Levi's 501 Original Jeans",
+    "description": "The original straight fit jeans that started it all. Made from premium denim with authentic details and classic styling. A timeless wardrobe essential that never goes out of style.",
+    "price": 3999.0,
+    "currency": "INR",
+    "category": "Fashion",
+    "brand": "Levi's",
+    "seller_id": "seller_fashion_1",
+    "images": [
+      "https://example.com/images/levis-501-1.jpg",
+      "https://example.com/images/levis-501-2.jpg"
+    ],
+    "attributes": {
+      "color": "Dark Blue",
+      "size": "32",
+      "fit": "Straight",
+      "material": "100% Cotton denim",
+      "waist": "32 inches",
+      "length": "32 inches"
+    },
+    "available": true,
+    "stock_quantity": 25
+  },
+  {
+    "id": "prod_009",
+    "name": "Canon EOS M50 Mark II Camera",
+    "description": "Compact mirrorless camera perfect for content creators and photography enthusiasts. Features 24.1MP sensor, 4K video recording, and built-in Wi-Fi for easy sharing. Lightweight and versatile.",
+    "price": 58990.0,
+    "currency": "INR",
+    "category": "Electronics",
+    "brand": "Canon",
+    "seller_id": "seller_electronics_2",
+    "images": [
+      "https://example.com/images/canon-m50-mark2-1.jpg",
+      "https://example.com/images/canon-m50-mark2-2.jpg"
+    ],
+    "attributes": {
+      "megapixels": "24.1MP",
+      "video": "4K UHD",
+      "display": "3.0-inch touchscreen",
+      "connectivity": "Wi-Fi, Bluetooth",
+      "lens_mount": "EF-M",
+      "color": "Black"
+    },
+    "available": true,
+    "stock_quantity": 12
+  },
+  {
+    "id": "prod_010",
+    "name": "Nike Revolution 6 Running Shoes",
+    "description": "Affordable running shoes with comfortable cushioning and durable construction. Perfect for daily runs, gym workouts, and casual wear. Great value for money without compromising on quality.",
+    "price": 3795.0,
+    "currency": "INR",
+    "category": "Sports",
+    "brand": "Nike",
+    "seller_id": "seller_sports_2",
+    "images": [
+      "https://example.com/images/nike-revolution-6-1.jpg"
+    ],
+    "attributes": {
+      "color": "Black/White",
+      "size": "10",
+      "material": "Textile and synthetic",
+      "type": "Running shoes",
+      "cushioning": "Foam midsole",
+      "gender": "Men"
+    },
+    "available": true,
+    "stock_quantity": 60
+  },
+  {
+    "id": "prod_011",
+    "name": "H&M White Cotton Shirt",
+    "description": "Classic white cotton shirt suitable for both formal and casual occasions. Made from soft, breathable cotton with a comfortable regular fit. A versatile wardrobe staple for any closet.",
+    "price": 1299.0,
+    "currency": "INR",
+    "category": "Fashion",
+    "brand": "H&M",
+    "seller_id": "seller_fashion_3",
+    "images": [
+      "https://example.com/images/hm-white-shirt-1.jpg"
+    ],
+    "attributes": {
+      "color": "White",
+      "size": "L",
+      "material": "100% Cotton",
+      "fit": "Regular",
+      "collar": "Button-down",
+      "gender": "Men"
+    },
+    "available": true,
+    "stock_quantity": 45
+  },
+  {
+    "id": "prod_012",
+    "name": "Xiaomi Redmi Note 12 Pro",
+    "description": "Feature-packed smartphone with 108MP camera, 120Hz AMOLED display, and 67W fast charging. Offers flagship features at an affordable price point. Perfect for photography and gaming.",
+    "price": 23999.0,
+    "currency": "INR",
+    "category": "Electronics",
+    "brand": "Xiaomi",
+    "seller_id": "seller_electronics_3",
+    "images": [
+      "https://example.com/images/redmi-note-12-pro-1.jpg",
+      "https://example.com/images/redmi-note-12-pro-2.jpg"
+    ],
+    "attributes": {
+      "storage": "128GB",
+      "color": "Graphite Gray",
+      "ram": "6GB",
+      "display": "6.67-inch AMOLED",
+      "camera": "108MP triple camera",
+      "charging": "67W fast charging"
+    },
+    "available": true,
+    "stock_quantity": 35
+  }
+]
