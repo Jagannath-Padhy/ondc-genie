@@ -4,11 +4,17 @@ A production-ready conversational commerce platform built with ONDC (Open Networ
 
 ## Architecture
 
-The system is composed of three independent services:
+The system follows a clean domain-driven microservices architecture:
 
-- **Chat Backend** (Port 8000) - Conversational AI interface with Gemini integration
-- **RAG Service** (Port 8001) - Vector search and semantic similarity for products
-- **MCP Server** (STDIO) - Model Context Protocol server for tool execution
+### **Package Structure**
+- **`packages/ondc-core/`** - Core business domain (models, services)
+- **`packages/ai-core/`** - AI/ML components (embeddings, search, chat)
+- **`packages/shared/`** - Cross-cutting concerns (database, config)
+
+### **Microservices**
+- **Chat API** (Port 8000) - Conversational commerce interface
+- **Catalog Service** (Port 8001) - Product search and management
+- **Order Service** (Port 8002) - Cart and order processing
 
 ## Features
 
@@ -36,18 +42,18 @@ export QDRANT_URL="http://localhost:6333"
 ### Start Services
 
 ```bash
-# Start all services (Chat Backend + RAG Service)
+# Start all microservices (recommended)
 python main.py --service all
 
 # Or start individual services
-python main.py --service chat    # Chat Backend only
-python main.py --service rag     # RAG Service only
-python main.py --service mcp     # MCP Server only
+python main.py --service chat      # Chat API only (Port 8000)
+python main.py --service catalog   # Catalog Service only (Port 8001)
+python main.py --service order     # Order Service only (Port 8002)
 ```
 
 ## API Documentation
 
-### Chat Backend API (Port 8000)
+### Chat API Service (Port 8000)
 
 #### Health Check
 ```bash
@@ -104,7 +110,7 @@ ws.send(JSON.stringify({
 }));
 ```
 
-### RAG Service API (Port 8001)
+### Catalog Service API (Port 8001)
 
 #### Health Check
 ```bash
@@ -115,7 +121,7 @@ curl http://localhost:8001/health
 ```json
 {
   "status": "healthy",
-  "service": "rag"
+  "service": "catalog"
 }
 ```
 
@@ -162,6 +168,53 @@ curl http://localhost:8001/sync
   "status": "success",
   "message": "Catalog synced successfully"
 }
+```
+
+### Order Service API (Port 8002)
+
+#### Health Check
+```bash
+curl http://localhost:8002/health
+```
+
+**Response:**
+```json
+{
+  "status": "healthy",
+  "service": "order"
+}
+```
+
+#### Cart Operations
+```bash
+# Add to cart
+curl -X POST http://localhost:8002/cart/add \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user123",
+    "product_id": "prod_456",
+    "quantity": 2
+  }'
+
+# Get cart
+curl http://localhost:8002/cart/user123
+
+# Remove from cart
+curl -X DELETE http://localhost:8002/cart/user123/prod_456
+```
+
+#### Order Creation
+```bash
+curl -X POST http://localhost:8002/orders/create \
+  -H "Content-Type: application/json" \
+  -d '{
+    "session_id": "user123",
+    "delivery_address": {
+      "street": "123 Main St",
+      "city": "Bangalore",
+      "pincode": "560001"
+    }
+  }'
 ```
 
 ## Chat Examples
@@ -285,16 +338,25 @@ curl -X POST http://localhost:8000/chat \
 ### Project Structure
 ```
 ondc-genie/
-├── apps/
-│   ├── chat-backend/    # Conversational AI service
-│   ├── rag-service/     # Vector search service
-│   └── mcp-server/      # MCP protocol server
-├── services/            # Business logic services
-├── models/             # Data models
-├── utils/              # Utility functions
-├── vector_store/       # Vector database integration
-├── config/            # Configuration files
-└── requirements.txt   # Dependencies
+├── packages/
+│   ├── ondc-core/          # Core business domain
+│   │   ├── models/         # Domain models (Product, Cart, Order)
+│   │   ├── services/       # Business logic services
+│   │   └── repositories/   # Data access interfaces
+│   ├── ai-core/            # AI/ML components
+│   │   ├── search/         # Vector search & embeddings
+│   │   ├── chat/          # Conversational AI
+│   │   └── embeddings/    # Text embedding services
+│   └── shared/            # Cross-cutting concerns
+│       ├── database/      # Database connections
+│       ├── config/        # Configuration management
+│       └── monitoring/    # Logging & metrics
+├── services/
+│   ├── chat-api/          # Chat API service
+│   ├── catalog-service/   # Product catalog service
+│   └── order-service/     # Order management service
+├── main.py               # Service launcher
+└── requirements.txt      # Dependencies
 ```
 
 ### Running Tests

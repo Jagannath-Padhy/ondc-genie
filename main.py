@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-ONDC Commerce Genie - Unified Entry Point
-Start all services or individual services based on arguments.
+ONDC Commerce Genie - Service Launcher
+Launch individual microservices with clean separation.
 """
 
 import sys
@@ -9,25 +9,24 @@ import argparse
 import subprocess
 import os
 
-def start_chat_backend():
-    """Start the chat backend service."""
-    os.chdir("apps/chat-backend")
+def start_chat_api():
+    """Start the chat API service."""
+    os.chdir("services/chat-api")
     subprocess.run([sys.executable, "main.py"])
 
-def start_rag_service():
-    """Start the RAG service."""
-    os.chdir("apps/rag-service")
+def start_catalog_service():
+    """Start the catalog service."""
+    os.chdir("services/catalog-service")
     subprocess.run([sys.executable, "main.py"])
 
-def start_mcp_server():
-    """Start the MCP server."""
-    os.chdir("apps/mcp-server")
+def start_order_service():
+    """Start the order service."""
+    os.chdir("services/order-service")
     subprocess.run([sys.executable, "main.py"])
 
 def start_all_services():
     """Start all services in parallel."""
     import concurrent.futures
-    import threading
     
     def run_service(service_func, service_name):
         try:
@@ -37,26 +36,26 @@ def start_all_services():
             print(f"Error starting {service_name}: {e}")
     
     with concurrent.futures.ThreadPoolExecutor() as executor:
-        executor.submit(run_service, start_chat_backend, "Chat Backend")
-        executor.submit(run_service, start_rag_service, "RAG Service")
-        # MCP server runs in stdio mode, so we'll skip it in all-services mode
+        executor.submit(run_service, start_chat_api, "Chat API (Port 8000)")
+        executor.submit(run_service, start_catalog_service, "Catalog Service (Port 8001)")
+        executor.submit(run_service, start_order_service, "Order Service (Port 8002)")
     
 def main():
     """Main entry point with service selection."""
     parser = argparse.ArgumentParser(description="ONDC Commerce Genie Services")
     parser.add_argument("--service", 
-                       choices=["chat", "rag", "mcp", "all"], 
-                       default="chat",
-                       help="Service to start (default: chat)")
+                       choices=["chat", "catalog", "order", "all"], 
+                       default="all",
+                       help="Service to start (default: all)")
     
     args = parser.parse_args()
     
     if args.service == "chat":
-        start_chat_backend()
-    elif args.service == "rag":
-        start_rag_service()
-    elif args.service == "mcp":
-        start_mcp_server()
+        start_chat_api()
+    elif args.service == "catalog":
+        start_catalog_service()
+    elif args.service == "order":
+        start_order_service()
     elif args.service == "all":
         start_all_services()
 
