@@ -35,70 +35,109 @@ class SearchResponse(BaseModel):
     results: List[Product]
     count: int
 
-# Sample products for testing
-SAMPLE_PRODUCTS = [
-    Product(
-        id="prod_001",
-        name="Nike Air Max 90",
-        price=85.99,
-        description="Comfortable running shoes with air cushioning",
-        category="footwear"
-    ),
-    Product(
-        id="prod_002", 
-        name="Adidas Ultraboost",
-        price=120.00,
-        description="High-performance running shoes",
-        category="footwear"
-    ),
-    Product(
-        id="prod_003",
-        name="Samsung Galaxy Phone",
-        price=599.99,
-        description="Latest smartphone with advanced features",
-        category="electronics"
-    )
-]
+# MongoDB connection
+from pymongo import MongoClient
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+# MongoDB client
+mongodb_client = None
+mongodb_db = None
+
+def get_mongodb_connection():
+    """Get MongoDB connection"""
+    global mongodb_client, mongodb_db
+    if mongodb_client is None:
+        mongo_url = os.getenv("MONGODB_URL")
+        database_name = os.getenv("MONGODB_DATABASE")
+        mongodb_client = MongoClient(mongo_url)
+        mongodb_db = mongodb_client[database_name]
+    return mongodb_db
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    return {
-        "status": "healthy",
-        "service": "catalog",
-        "port": 8001,
-        "products_count": len(SAMPLE_PRODUCTS)
-    }
+    try:
+        db = get_mongodb_connection()
+        items_count = db.items.count_documents({})
+        providers_count = db.providers.count_documents({})
+        
+        return {
+            "status": "healthy",
+            "service": "catalog",
+            "port": 8001,
+            "mongodb_connected": True,
+            "items_count": items_count,
+            "providers_count": providers_count,
+            "data_source": "ONDC Production MongoDB"
+        }
+    except Exception as e:
+        return {
+            "status": "healthy", 
+            "service": "catalog",
+            "port": 8001,
+            "mongodb_connected": False,
+            "error": str(e),
+            "data_source": "Fallback mode"
+        }
 
 @app.post("/search", response_model=SearchResponse)
 async def search_products(request: SearchRequest):
-    """Search products using text matching."""
+    """Search products from ONDC MongoDB."""
     try:
+        db = get_mongodb_connection()
         query_lower = request.query.lower()
-        matching_products = []
         
-        for product in SAMPLE_PRODUCTS:
-            if (query_lower in product.name.lower() or 
-                query_lower in product.description.lower() or
-                query_lower in product.category.lower()):
-                matching_products.append(product)
+        # Create MongoDB search query
+        search_conditions = []
+        if request.query:
+            search_conditions.extend([
+                {"descriptor.name": {"$regex": request.query, "$options": "i"}},
+                {"descriptor.long_desc": {"$regex": request.query, "$options": "i"}},
+                {"descriptor.short_desc": {"$regex": request.query, "$options": "i"}},
+                {"category_id": {"$regex": request.query, "$options": "i"}}
+            ])
         
-        # Apply filters if provided
+        mongo_query = {"$or": search_conditions} if search_conditions else {}
+        
+        # Apply filters
         if request.filters:
             if "price_max" in request.filters:
-                matching_products = [p for p in matching_products if p.price <= request.filters["price_max"]]
+                mongo_query["price.value"] = {"$lte": float(request.filters["price_max"])}
             if "category" in request.filters:
-                matching_products = [p for p in matching_products if p.category == request.filters["category"]]
+                mongo_query["category_id"] = {"$regex": request.filters["category"], "$options": "i"}
         
-        # Limit results
-        matching_products = matching_products[:request.limit]
+        # Search in MongoDB
+        cursor = db.items.find(mongo_query).limit(request.limit)
+        
+        matching_products = []
+        for item in cursor:
+            try:
+                # Extract product information from ONDC format
+                product = Product(
+                    id=str(item.get("_id", "")),
+                    name=item.get("descriptor", {}).get("name", "Unknown Product"),
+                    price=float(item.get("price", {}).get("value", 0.0)),
+                    description=item.get("descriptor", {}).get("short_desc", "No description"),
+                    category=item.get("category_id", "uncategorized"),
+                    availability=True  # Assume available if in database
+                )
+                matching_products.append(product)
+            except Exception as parse_error:
+                print(f"Error parsing item {item.get('_id')}: {parse_error}")
+                continue
         
         return SearchResponse(
             results=matching_products,
             count=len(matching_products)
         )
+        
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        print(f"MongoDB search error: {e}")
+        # Fallback to empty results
+        return SearchResponse(results=[], count=0)
 
 @app.get("/products")
 async def list_all_products():

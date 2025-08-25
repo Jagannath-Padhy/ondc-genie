@@ -27,6 +27,7 @@ def start_order_service():
 def start_all_services():
     """Start all services in parallel."""
     import concurrent.futures
+    import time
     
     def run_service(service_func, service_name):
         try:
@@ -35,10 +36,19 @@ def start_all_services():
         except Exception as e:
             print(f"Error starting {service_name}: {e}")
     
+    # Start chat and catalog services (order service still disabled)
+    print("Starting ONDC Commerce Services...")
+    print("✅ Chat API with conversational interface")
+    print("✅ Catalog Service with ONDC MongoDB integration") 
+    print("⏸️ Order Service temporarily disabled")
+    
     with concurrent.futures.ThreadPoolExecutor() as executor:
         executor.submit(run_service, start_chat_api, "Chat API (Port 8000)")
         executor.submit(run_service, start_catalog_service, "Catalog Service (Port 8001)")
-        executor.submit(run_service, start_order_service, "Order Service (Port 8002)")
+        # TODO: Enable order service after testing
+        # executor.submit(run_service, start_order_service, "Order Service (Port 8002)")
+        
+        time.sleep(2)  # Give services time to start
     
 def main():
     """Main entry point with service selection."""
