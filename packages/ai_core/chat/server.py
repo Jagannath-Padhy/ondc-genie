@@ -7,9 +7,9 @@ from typing import Dict, Any, List, Callable, Optional
 import google.generativeai as genai
 from datetime import datetime
 
-from packages.ondc_core.models import ChatMessage, ChatResponse, SessionHistory
+from packages.ondc_core.models import MCPRequest, MCPResponse, UserSession
 from .session_manager import SessionManager
-from .tools import MCPTools
+# from .tools import MCPTools
 
 
 logger = logging.getLogger(__name__)
