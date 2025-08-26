@@ -5,8 +5,7 @@ import json
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
-from packages.ondc_core.models import Product, SearchQuery, SearchResult
-from packages.ai_core.search import VectorSearch
+from packages.ondc_core.models import Product, SearchQuery, SearchResult, HumanReadableProduct, HumanReadableSearchResult
 from packages.ai_core.search import QdrantVectorSearch, SearchFilters
 from packages.shared.database import get_mongodb_service, MongoDBService
 from packages.ondc_core.models import (
@@ -22,100 +21,91 @@ class CatalogService:
     
     def __init__(self):
         """Initialize catalog service"""
-        self.vector_search = VectorSearch()
-        self.qdrant_search: Optional[QdrantVectorSearch] = None
+        self.qdrant_search: QdrantVectorSearch = None
         self.products_cache = {}  # Simple in-memory cache
         self.mongodb_service: Optional[MongoDBService] = None
-        self.use_qdrant = False  # Flag to use Qdrant when available
         
         logger.info("Catalog Service initialized")
     
     async def initialize(self):
         """Initialize the catalog service"""
         try:
-            # Initialize vector search
-            await self.vector_search.initialize()
+            # Initialize Qdrant (required - fail fast if not available)
+            self.qdrant_search = QdrantVectorSearch()
+            logger.info("✅ Qdrant vector search initialized")
             
-            # Try to initialize Qdrant
-            try:
-                self.qdrant_search = QdrantVectorSearch()
-                self.use_qdrant = True
-                logger.info("✅ Qdrant vector search initialized")
-            except Exception as qdrant_error:
-                logger.warning(f"Qdrant not available, using ChromaDB: {qdrant_error}")
-                self.use_qdrant = False
-            
-            # Initialize MongoDB service
-            try:
-                self.mongodb_service = await get_mongodb_service()
-                logger.info("✅ MongoDB service connected")
-                
-                # Only sync to ChromaDB if Qdrant is not available
-                if not self.use_qdrant:
-                    await self._sync_mongodb_to_vector_store()
-                
-            except Exception as mongo_error:
-                logger.warning(f"MongoDB connection failed, falling back to sample data: {mongo_error}")
-                # Load sample products as fallback
-                await self._load_sample_products()
+            # Initialize MongoDB service (required)
+            self.mongodb_service = await get_mongodb_service()
+            logger.info("✅ MongoDB service connected")
             
             logger.info("✅ Catalog Service initialized successfully")
-            logger.info(f"   Using: {'Qdrant' if self.use_qdrant else 'ChromaDB'} for vector search")
+            logger.info("   Using: Qdrant for vector search")
             
         except Exception as e:
             logger.error(f"Error initializing catalog service: {e}")
+            logger.error("Required services (Qdrant + MongoDB) must be available")
             raise
     
+    async def search_products_readable(
+        self,
+        query: str,
+        filters: Optional[Dict[str, Any]] = None,
+        limit: int = 10,
+        context: Optional[Dict[str, Any]] = None
+    ) -> HumanReadableSearchResult:
+        """Search products and return human-readable results"""
+        try:
+            # Get regular search results
+            search_result = await self.search_products(query, filters, limit, context)
+            
+            # Convert to human-readable format
+            readable_products = []
+            for product in search_result.products:
+                readable_product = self._format_product_for_human_reading(product)
+                readable_products.append(readable_product)
+            
+            # Create summary text
+            summary_text = self._create_search_summary(query, search_result.total_count, filters)
+            
+            return HumanReadableSearchResult(
+                readable_products=readable_products,
+                total_count=search_result.total_count,
+                query=query,
+                summary_text=summary_text,
+                filters=filters or {}
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in readable search: {e}")
+            return HumanReadableSearchResult(
+                readable_products=[],
+                total_count=0,
+                query=query,
+                summary_text=f"❌ Search failed: {str(e)}",
+                filters=filters or {}
+            )
+
     async def search_products(
         self,
         query: str,
         filters: Optional[Dict[str, Any]] = None,
         limit: int = 10,
-        use_hybrid: bool = True,
         context: Optional[Dict[str, Any]] = None
     ) -> SearchResult:
-        """Search products using natural language query"""
+        """Search products using Qdrant vector search"""
         try:
-            start_time = datetime.now()
-            
-            # If Qdrant is available, use it for search
-            if self.use_qdrant and self.qdrant_search:
+            # Primary search using Qdrant
+            if self.qdrant_search:
                 return await self._search_qdrant(query, filters, limit, context)
             
-            # If MongoDB is available, use it for search
+            # Fallback to MongoDB direct search if vector search fails
             if self.mongodb_service:
                 return await self._search_mongodb(query, filters, limit, context)
             
-            # Fallback to vector search only
-            # Parse and enhance query
-            enhanced_query = self._enhance_query(query)
-            
-            # Parse filters from query if not provided
-            if not filters:
-                filters = self._extract_filters_from_query(query)
-            
-            # Perform search
-            if use_hybrid:
-                search_results = await self.vector_search.hybrid_search(
-                    enhanced_query, filters, limit, context
-                )
-            else:
-                search_results = await self.vector_search.search(
-                    enhanced_query, filters, limit, context
-                )
-            
-            # Convert to Product objects
-            products = []
-            for result in search_results:
-                product = await self._result_to_product(result)
-                if product:
-                    products.append(product)
-            
-            execution_time = (datetime.now() - start_time).total_seconds() * 1000
-            
+            # Return empty results if no search method available
             return SearchResult(
-                products=products,
-                total_count=len(products),
+                products=[],
+                total_count=0,
                 query=query,
                 filters=filters or {}
             )
@@ -150,81 +140,11 @@ class CatalogService:
                         self.products_cache[product_id] = product
                     return product
             
-            # Fallback to vector store search
-            results = await self.vector_search.search(
-                f"product_id:{product_id}", 
-                filters={"product_id": product_id}, 
-                limit=1
-            )
-            
-            if results:
-                product = await self._result_to_product(results[0])
-                if product:
-                    self.products_cache[product_id] = product
-                return product
-            
             return None
             
         except Exception as e:
             logger.error(f"Error getting product {product_id}: {e}")
             return None
-    
-    async def add_product(self, product_data: Dict[str, Any]) -> bool:
-        """Add a new product to the catalog"""
-        try:
-            # Create Product object
-            product = Product(**product_data)
-            
-            # Add to vector store
-            success = await self.vector_search.add_product(product.model_dump())
-            
-            if success:
-                # Update cache
-                self.products_cache[product.id] = product
-                logger.info(f"Added product: {product.name}")
-            
-            return success
-            
-        except Exception as e:
-            logger.error(f"Error adding product: {e}")
-            return False
-    
-    async def update_product(self, product_data: Dict[str, Any]) -> bool:
-        """Update an existing product"""
-        try:
-            product = Product(**product_data)
-            
-            # Update in vector store
-            success = await self.vector_search.update_product(product.model_dump())
-            
-            if success:
-                # Update cache
-                self.products_cache[product.id] = product
-                logger.info(f"Updated product: {product.name}")
-            
-            return success
-            
-        except Exception as e:
-            logger.error(f"Error updating product: {e}")
-            return False
-    
-    async def delete_product(self, product_id: str) -> bool:
-        """Delete a product from the catalog"""
-        try:
-            # Delete from vector store
-            success = await self.vector_search.delete_product(product_id)
-            
-            if success:
-                # Remove from cache
-                if product_id in self.products_cache:
-                    del self.products_cache[product_id]
-                logger.info(f"Deleted product: {product_id}")
-            
-            return success
-            
-        except Exception as e:
-            logger.error(f"Error deleting product {product_id}: {e}")
-            return False
     
     async def get_categories(self) -> List[str]:
         """Get list of available categories"""
@@ -269,18 +189,29 @@ class CatalogService:
             return []
     
     async def get_trending_products(self, limit: int = 10) -> List[Product]:
-        """Get trending products (mock implementation)"""
+        """Get trending products"""
         try:
-            # For POC, return random products
-            results = await self.vector_search.search("", limit=limit)
-            products = []
+            # Use MongoDB to get recent popular products
+            if self.mongodb_service:
+                items = await self.mongodb_service.search_items(limit=limit, skip=0)
+                products = []
+                
+                for item_doc in items:
+                    try:
+                        item = mongodb_doc_to_item(item_doc)
+                        provider = None
+                        if item_doc.get("provider_info"):
+                            provider = mongodb_doc_to_provider(item_doc["provider_info"][0])
+                        
+                        product = await self._ondc_item_to_product(item, provider)
+                        if product:
+                            products.append(product)
+                    except Exception as item_error:
+                        continue
+                
+                return products
             
-            for result in results:
-                product = await self._result_to_product(result)
-                if product:
-                    products.append(product)
-            
-            return products
+            return []
             
         except Exception as e:
             logger.error(f"Error getting trending products: {e}")
@@ -295,40 +226,43 @@ class CatalogService:
         """Get product recommendations"""
         try:
             if product_id:
-                # Similar products recommendation
+                # Similar products recommendation using Qdrant
                 product = await self.get_product(product_id)
-                if product:
-                    query = f"{product.name} {product.category} {product.brand}"
-                    results = await self.vector_search.search(query, limit=limit + 1)
-                    # Remove the original product from results
-                    results = [r for r in results if r.get("id") != product_id]
-                else:
-                    results = []
-            elif user_history:
-                # Recommendation based on user history
-                # For POC, use the last viewed product's category
-                last_product = await self.get_product(user_history[-1])
-                if last_product:
-                    results = await self.vector_search.search(
-                        f"category:{last_product.category}",
-                        filters={"category": last_product.category},
-                        limit=limit
+                if product and self.qdrant_search:
+                    # Use Qdrant to find similar products
+                    similar_products = await self.qdrant_search.get_similar_products(
+                        int(product_id.replace('prod_', ''), 16) if product_id.startswith('prod_') else hash(product_id) % (2**31),
+                        limit=limit,
+                        exclude_self=True
                     )
+                    # Convert Qdrant results to Product objects
+                    products = []
+                    for result in similar_products:
+                        product_data = {
+                            "id": result.get("original_id", result.get("id", "")),
+                            "name": result.get("name", ""),
+                            "description": result.get("description", ""),
+                            "price": result.get("price", 0.0),
+                            "category": result.get("category", ""),
+                            "brand": result.get("brand", ""),
+                            "seller_id": result.get("provider_id", ""),
+                            "available": result.get("available", True),
+                            "stock_quantity": result.get("stock_quantity", 0),
+                            "images": []
+                        }
+                        try:
+                            products.append(Product(**product_data))
+                        except:
+                            continue
+                    return products
                 else:
-                    results = await self.get_trending_products(limit)
-                    return results
+                    return await self.get_trending_products(limit)
+            elif user_history:
+                # Use trending products for now
+                return await self.get_trending_products(limit)
             else:
                 # Default recommendations (trending)
                 return await self.get_trending_products(limit)
-            
-            # Convert to Product objects
-            products = []
-            for result in results[:limit]:
-                product = await self._result_to_product(result)
-                if product:
-                    products.append(product)
-            
-            return products
             
         except Exception as e:
             logger.error(f"Error getting recommendations: {e}")
@@ -638,144 +572,116 @@ class CatalogService:
     async def _sync_mongodb_to_vector_store(self):
         """Sync MongoDB data to vector store for hybrid search"""
         try:
-            logger.info("Starting MongoDB to vector store sync...")
+            logger.info("🔄 Starting FULL MongoDB to vector store sync...")
             
-            # Get items from MongoDB
-            items = await self.mongodb_service.search_items(limit=100)  # Limit for initial sync
+            # Get total count first
+            total_count = await self.mongodb_service.get_total_items_count()
+            logger.info(f"📊 Found {total_count} total items in MongoDB")
             
-            sync_count = 0
-            for item_doc in items:
-                try:
-                    item = mongodb_doc_to_item(item_doc)
-                    provider = None
-                    
-                    if item_doc.get("provider_info"):
-                        provider = mongodb_doc_to_provider(item_doc["provider_info"][0])
-                    
-                    # Convert to search format
-                    search_doc = item_to_search_format(item, provider)
-                    
-                    # Add to vector store
-                    await self.vector_search.add_product(search_doc)
-                    sync_count += 1
-                    
-                except Exception as item_error:
-                    logger.warning(f"Error syncing item {item_doc.get('_id')}: {item_error}")
-                    continue
+            # Process in large batches for full sync
+            batch_size = 1000
+            total_synced = 0
             
-            logger.info(f"Synced {sync_count} items from MongoDB to vector store")
+            for offset in range(0, total_count, batch_size):
+                logger.info(f"🔄 Processing batch: {offset + 1}-{min(offset + batch_size, total_count)}")
+                
+                # Get batch of items from MongoDB
+                items = await self.mongodb_service.search_items(
+                    limit=batch_size, 
+                    skip=offset
+                )
+                
+                if not items:
+                    break
+                
+                # Convert items to search format
+                products_batch = []
+                for item_doc in items:
+                    try:
+                        item = mongodb_doc_to_item(item_doc)
+                        provider = None
+                        
+                        if item_doc.get("provider_info"):
+                            provider = mongodb_doc_to_provider(item_doc["provider_info"][0])
+                        
+                        # Convert to search format WITH original document
+                        search_doc = item_to_search_format(
+                            item, 
+                            provider,
+                            original_doc=item_doc  # Pass complete MongoDB document
+                        )
+                        products_batch.append(search_doc)
+                        
+                    except Exception as item_error:
+                        logger.warning(f"Error converting item {item_doc.get('_id')}: {item_error}")
+                        continue
+                
+                if products_batch:
+                    # Add to Qdrant vector store
+                    batch_added = await self.qdrant_search.add_products_batch(products_batch)
+                    logger.info(f"✅ Added {batch_added} products to Qdrant")
+                    total_synced += batch_added
+                
+                logger.info(f"📈 Progress: {total_synced}/{total_count} items synced")
+            
+            logger.info(f"🎉 Successfully synced {total_synced} items from MongoDB to Qdrant")
             
         except Exception as e:
             logger.error(f"Error syncing MongoDB to vector store: {e}")
     
-    async def _load_sample_products(self):
-        """Load sample products for POC"""
+    async def refresh_vector_store_with_enhanced_payload(self):
+        """Clear and re-ingest vector store with enhanced payload data"""
         try:
-            sample_products = [
-                {
-                    "id": "prod_001",
-                    "name": "Nike Air Max Running Shoes",
-                    "description": "Premium running shoes with air cushioning technology. Perfect for daily runs and workouts.",
-                    "price": 8999.0,
-                    "category": "Sports",
-                    "brand": "Nike",
-                    "seller_id": "seller_sports_1",
-                    "attributes": {"color": "black", "size": "9", "material": "synthetic"},
-                    "available": True,
-                    "stock_quantity": 25
-                },
-                {
-                    "id": "prod_002",
-                    "name": "Samsung Galaxy S23 Smartphone",
-                    "description": "Latest Android smartphone with 128GB storage, triple camera setup and 5G connectivity.",
-                    "price": 74999.0,
-                    "category": "Electronics",
-                    "brand": "Samsung",
-                    "seller_id": "seller_electronics_1",
-                    "attributes": {"storage": "128GB", "color": "black", "ram": "8GB"},
-                    "available": True,
-                    "stock_quantity": 15
-                },
-                {
-                    "id": "prod_003",
-                    "name": "Adidas Red T-Shirt",
-                    "description": "Comfortable cotton t-shirt for casual wear. Available in multiple sizes.",
-                    "price": 1299.0,
-                    "category": "Fashion",
-                    "brand": "Adidas",
-                    "seller_id": "seller_fashion_1",
-                    "attributes": {"color": "red", "size": "L", "material": "cotton"},
-                    "available": True,
-                    "stock_quantity": 50
-                },
-                {
-                    "id": "prod_004",
-                    "name": "Peter England Blue Formal Shirt",
-                    "description": "Professional formal shirt perfect for office wear. Wrinkle-resistant fabric.",
-                    "price": 1899.0,
-                    "category": "Fashion",
-                    "brand": "Peter England",
-                    "seller_id": "seller_fashion_2",
-                    "attributes": {"color": "blue", "size": "M", "type": "formal"},
-                    "available": True,
-                    "stock_quantity": 30
-                },
-                {
-                    "id": "prod_005",
-                    "name": "Apple MacBook Air M2",
-                    "description": "Ultra-thin laptop with M2 chip, 13-inch display, perfect for professionals and students.",
-                    "price": 114900.0,
-                    "category": "Electronics",
-                    "brand": "Apple",
-                    "seller_id": "seller_electronics_2",
-                    "attributes": {"ram": "8GB", "storage": "256GB", "color": "silver"},
-                    "available": True,
-                    "stock_quantity": 8
-                }
-            ]
+            logger.info("🔄 Starting enhanced payload refresh...")
             
-            # Add sample products to vector store
-            count = await self.vector_search.add_products_batch(sample_products)
-            logger.info(f"Loaded {count} sample products")
+            # Try to clear existing collection, but don't fail if it doesn't work
+            try:
+                cleared = await self.qdrant_search.clear_collection()
+                if cleared:
+                    logger.info("✅ Collection cleared successfully")
+                else:
+                    logger.warning("⚠️ Could not clear collection, will overwrite existing data")
+            except Exception as clear_error:
+                logger.warning(f"⚠️ Clear collection failed: {clear_error}, will overwrite existing data")
+            
+            logger.info("🔄 Starting re-ingestion with enhanced payload...")
+            
+            # Re-run full sync with enhanced payload (will overwrite existing data)
+            await self._sync_mongodb_to_vector_store()
+            
+            logger.info("🎉 Enhanced payload refresh completed successfully!")
             
         except Exception as e:
-            logger.error(f"Error loading sample products: {e}")
+            logger.error(f"Error during enhanced payload refresh: {e}")
+            raise
     
     async def get_stats(self) -> Dict[str, Any]:
         """Get catalog statistics"""
         try:
             stats = {"cached_products": len(self.products_cache)}
             
-            # Get Qdrant stats if available
-            if self.use_qdrant and self.qdrant_search:
+            # Get Qdrant stats
+            if self.qdrant_search:
                 qdrant_stats = self.qdrant_search.get_stats()
                 stats.update({
-                    "total_products": qdrant_stats.get("total_points", 0),
+                    "vector_products": qdrant_stats.get("total_points", 0),
                     "indexed_vectors": qdrant_stats.get("indexed_vectors_count", 0),
-                    "vector_engine": "qdrant",
-                    "data_source": "qdrant"
+                    "vector_engine": "qdrant"
                 })
             
-            # Get MongoDB stats if available
+            # Get MongoDB stats
             if self.mongodb_service:
                 mongodb_stats = await self.mongodb_service.get_catalog_stats()
                 stats.update({
                     "total_products": mongodb_stats.get("total_items", 0),
                     "total_providers": mongodb_stats.get("total_providers", 0),
-                    "database": mongodb_stats.get("database", "unknown"),
-                    "data_source": "qdrant+mongodb" if self.use_qdrant else "mongodb"
-                })
-            elif not self.use_qdrant:
-                # Fallback to vector search stats
-                vector_stats = await self.vector_search.get_collection_stats()
-                stats.update({
-                    "total_products": vector_stats.get("total_products", 0),
-                    "data_source": "chromadb"
+                    "database": mongodb_stats.get("database", "unknown")
                 })
             
             stats.update({
                 "available_categories": len(await self.get_categories()),
-                "available_brands": len(await self.get_brands())
+                "available_brands": len(await self.get_brands()),
+                "data_source": "qdrant+mongodb"
             })
             
             return stats
@@ -786,10 +692,98 @@ class CatalogService:
     
     async def close(self):
         """Close catalog service"""
-        await self.vector_search.close()
         self.products_cache.clear()
         
         # MongoDB service is managed globally, don't close here
         self.mongodb_service = None
         
         logger.info("Catalog Service closed")
+    
+    def _format_product_for_human_reading(self, product: Product) -> HumanReadableProduct:
+        """Convert a Product to human-readable format"""
+        try:
+            # Create display text with emoji formatting
+            brand_text = f" by {product.brand}" if product.brand and product.brand.lower() != "unknown" else ""
+            display_text = f"🛍️ **{product.name}**{brand_text}"
+            
+            # Format price with currency symbol
+            currency_symbol = "₹" if product.currency == "INR" else product.currency + " "
+            price_text = f"💰 Price: {currency_symbol}{product.price:,.0f}"
+            
+            # Availability status
+            if product.available and product.stock_quantity > 0:
+                availability_text = f"📦 Available (Stock: {product.stock_quantity})"
+            elif product.available:
+                availability_text = "📦 Available"
+            else:
+                availability_text = "❌ Out of Stock"
+            
+            # Category info
+            category_text = f"📁 Category: {product.category}"
+            
+            # Description (truncated if too long)
+            description = product.description or "No description available"
+            if len(description) > 200:
+                description = description[:197] + "..."
+            description_text = f"📝 {description}"
+            
+            return HumanReadableProduct(
+                id=product.id,
+                display_text=display_text,
+                price_text=price_text,
+                availability_text=availability_text,
+                category_text=category_text,
+                description_text=description_text,
+                raw_data=product
+            )
+            
+        except Exception as e:
+            logger.error(f"Error formatting product {product.id}: {e}")
+            # Return minimal readable format on error
+            return HumanReadableProduct(
+                id=product.id,
+                display_text=f"🛍️ **{product.name}**",
+                price_text=f"💰 {product.currency} {product.price}",
+                availability_text="📦 Check availability",
+                category_text=f"📁 {product.category}",
+                description_text="📝 Product information available",
+                raw_data=product
+            )
+    
+    def _create_search_summary(self, query: str, total_count: int, filters: Optional[Dict[str, Any]]) -> str:
+        """Create a human-readable search summary"""
+        try:
+            # Base summary
+            if total_count == 0:
+                summary = f"🔍 No products found for '{query}'"
+            elif total_count == 1:
+                summary = f"🔍 Found 1 product for '{query}'"
+            else:
+                summary = f"🔍 Found {total_count} products for '{query}'"
+            
+            # Add filter information if any
+            if filters:
+                filter_parts = []
+                if "price_range" in filters:
+                    price_range = filters["price_range"]
+                    if "min" in price_range and "max" in price_range:
+                        filter_parts.append(f"₹{price_range['min']}-{price_range['max']}")
+                    elif "min" in price_range:
+                        filter_parts.append(f"₹{price_range['min']}+")
+                    elif "max" in price_range:
+                        filter_parts.append(f"under ₹{price_range['max']}")
+                
+                if "category" in filters:
+                    filter_parts.append(f"in {filters['category']}")
+                
+                if "brand" in filters:
+                    filter_parts.append(f"from {filters['brand']}")
+                
+                if filter_parts:
+                    summary += f" ({', '.join(filter_parts)})"
+            
+            return summary
+            
+        except Exception as e:
+            logger.error(f"Error creating search summary: {e}")
+            return f"🔍 Search results for '{query}'"

@@ -9,8 +9,8 @@ from pathlib import Path
 @dataclass
 class DatabaseConfig:
     """Database configuration"""
-    connection_string: str
-    database_name: str
+    connection_string: str = ""
+    database_name: str = ""
     max_pool_size: int = 50
     min_pool_size: int = 5
     max_idle_time_ms: int = 30000
@@ -113,11 +113,13 @@ class ValidationConfig:
 @dataclass
 class VectorConfig:
     """Vector database configuration"""
-    collection_name: str = "ondc_catalog"
-    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
-    vector_dimension: int = 384
+    collection_name: str = "ondc_products"  # Updated to match current collection
+    embedding_model: str = "gemini-embedding-001"  # Gemini embedding model
+    embedding_provider: str = "gemini"  # Provider type
+    vector_dimension: int = 768  # Gemini embedding dimensions
     enable_vector_sync: bool = True
     batch_size: int = 100
+    max_cost_usd_per_batch: float = 10.0  # Cost protection
     
     def validate(self) -> bool:
         """Validate vector configuration"""
@@ -200,9 +202,12 @@ class ProductionConfig:
         
         # Vector configuration
         config.vector = VectorConfig(
-            collection_name=os.getenv(f"{env_prefix}VECTOR_COLLECTION", "ondc_catalog"),
-            embedding_model=os.getenv(f"{env_prefix}EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"),
-            enable_vector_sync=os.getenv(f"{env_prefix}ENABLE_VECTOR_SYNC", "true").lower() == "true"
+            collection_name=os.getenv(f"{env_prefix}VECTOR_COLLECTION", "ondc_products"),
+            embedding_model=os.getenv(f"{env_prefix}EMBEDDING_MODEL", "gemini-embedding-001"),
+            embedding_provider=os.getenv(f"{env_prefix}EMBEDDING_PROVIDER", "gemini"),
+            vector_dimension=int(os.getenv(f"{env_prefix}VECTOR_DIMENSION", "768")),
+            enable_vector_sync=os.getenv(f"{env_prefix}ENABLE_VECTOR_SYNC", "true").lower() == "true",
+            max_cost_usd_per_batch=float(os.getenv(f"{env_prefix}MAX_COST_PER_BATCH", "10.0"))
         )
         
         # Environment settings

@@ -21,6 +21,8 @@ from .mcp_models import (
     Order,
     SearchQuery,
     SearchResult,
+    HumanReadableProduct,
+    HumanReadableSearchResult,
     MCPRequest,
     MCPResponse
 )
@@ -45,6 +47,8 @@ __all__ = [
     "Order",
     "SearchQuery",
     "SearchResult",
+    "HumanReadableProduct",
+    "HumanReadableSearchResult",
     "MCPRequest",
     "MCPResponse"
 ]

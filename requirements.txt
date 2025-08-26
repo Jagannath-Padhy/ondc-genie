@@ -7,8 +7,6 @@ websockets==12.0
 
 # AI/ML Dependencies  
 google-generativeai==0.3.2
-chromadb==0.4.18
-sentence-transformers==2.2.2
 qdrant-client==1.7.0
 
 # Database & Cache

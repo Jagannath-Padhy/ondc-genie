@@ -104,6 +104,26 @@ class SearchResult(BaseModel):
     filters: Dict[str, Any] = {}
 
 
+class HumanReadableProduct(BaseModel):
+    """Human-readable product representation"""
+    id: str
+    display_text: str
+    price_text: str
+    availability_text: str
+    category_text: str
+    description_text: str
+    raw_data: Product
+
+
+class HumanReadableSearchResult(BaseModel):
+    """Human-readable search result model"""
+    readable_products: List[HumanReadableProduct]
+    total_count: int
+    query: str
+    summary_text: str
+    filters: Dict[str, Any] = {}
+
+
 class MCPRequest(BaseModel):
     """MCP request model"""
     tool: str

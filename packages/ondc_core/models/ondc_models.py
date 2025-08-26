@@ -246,7 +246,7 @@ class ONDCItem(BaseModel):
     customization_items: List[PyObjectId] = Field(default_factory=list)
     
     # Additional fields
-    attributes: Dict[str, str] = Field(default_factory=dict)
+    attributes: Dict[str, Any] = Field(default_factory=dict)
     tags: List[ONDCTag] = Field(default_factory=list)
     isDeleted: bool = False
     createdAt: Optional[datetime] = None
@@ -471,9 +471,12 @@ def mongodb_doc_to_provider(doc: Dict[str, Any]) -> ONDCProvider:
     return ONDCProvider(**doc_copy)
 
 
-def item_to_search_format(item: ONDCItem, provider: Optional[ONDCProvider] = None) -> Dict[str, Any]:
-    """Convert item to search-friendly format"""
-    return {
+def item_to_search_format(item: ONDCItem, provider: Optional[ONDCProvider] = None, original_doc: Dict[str, Any] = None) -> Dict[str, Any]:
+    """Convert item to search-friendly format with complete data preservation"""
+    import json
+    
+    # Extract key fields for search and display (keep existing logic)
+    search_data = {
         "id": item.itemId or item.id,
         "name": item.descriptor.name if item.descriptor else "",
         "description": item.descriptor.long_desc if item.descriptor else "",
@@ -493,3 +496,17 @@ def item_to_search_format(item: ONDCItem, provider: Optional[ONDCProvider] = Non
         "created_at": item.createdAt.isoformat() if item.createdAt else None,
         "updated_at": item.updatedAt.isoformat() if item.updatedAt else None
     }
+    
+    # Add provider data if available
+    if provider:
+        search_data["provider_data"] = provider.dict(exclude_none=True)
+    
+    # IMPORTANT: Store complete original MongoDB document
+    if original_doc:
+        # Convert ObjectId and other non-serializable types to string
+        search_data["_original_doc"] = json.loads(json.dumps(original_doc, default=str))
+    
+    # Store complete ONDC item data
+    search_data["_ondc_item"] = item.dict(exclude_none=True, by_alias=True)
+    
+    return search_data

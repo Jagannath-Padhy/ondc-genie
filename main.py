@@ -11,18 +11,33 @@ import os
 
 def start_chat_api():
     """Start the chat API service."""
-    os.chdir("services/chat-api")
-    subprocess.run([sys.executable, "main.py"])
+    current_dir = os.getcwd()
+    try:
+        chat_dir = os.path.join(current_dir, "services", "chat-api")
+        os.chdir(chat_dir)
+        subprocess.run([sys.executable, "main.py"])
+    finally:
+        os.chdir(current_dir)
 
 def start_catalog_service():
     """Start the catalog service."""
-    os.chdir("services/catalog-service")
-    subprocess.run([sys.executable, "main.py"])
+    current_dir = os.getcwd()
+    try:
+        catalog_dir = os.path.join(current_dir, "services", "catalog-service")
+        os.chdir(catalog_dir)
+        subprocess.run([sys.executable, "main.py"])
+    finally:
+        os.chdir(current_dir)
 
 def start_order_service():
     """Start the order service."""
-    os.chdir("services/order-service")
-    subprocess.run([sys.executable, "main.py"])
+    current_dir = os.getcwd()
+    try:
+        order_dir = os.path.join(current_dir, "services", "order-service")
+        os.chdir(order_dir)
+        subprocess.run([sys.executable, "main.py"])
+    finally:
+        os.chdir(current_dir)
 
 def start_all_services():
     """Start all services in parallel."""
@@ -37,8 +52,8 @@ def start_all_services():
             print(f"Error starting {service_name}: {e}")
     
     # Start chat and catalog services (order service still disabled)
-    print("Starting ONDC Commerce Services...")
-    print("✅ Chat API with conversational interface")
+    print("🚀 Starting ONDC Commerce Services...")
+    print("✅ Chat API with conversational interface & search proxy")
     print("✅ Catalog Service with ONDC MongoDB integration") 
     print("⏸️ Order Service temporarily disabled")
     

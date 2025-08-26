@@ -5,15 +5,18 @@ from typing import List, Dict, Any, Optional, Tuple
 from dataclasses import dataclass
 import os
 import time
+import asyncio
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
-    SearchRequest, Filter, FieldCondition, Range,
-    MatchValue, MatchAny, HasIdCondition,
-    SearchParams, QuantizationSearchParams
+    Filter, FieldCondition, Range,
+    MatchValue, MatchAny, HasIdCondition
 )
-from sentence_transformers import SentenceTransformer
 from dotenv import load_dotenv
+
+# Import embedding services
+from packages.ai_core.embeddings import GeminiEmbeddingService
+from packages.shared.config.production import get_config
 
 load_dotenv()
 
@@ -23,7 +26,11 @@ logger = logging.getLogger(__name__)
 QDRANT_HOST = os.getenv("QDRANT_HOST", "localhost")
 QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "ondc_products")
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+
+# Get vector configuration
+config = get_config()
+VECTOR_DIMENSION = config.vector.vector_dimension  # 3072 for Gemini
+EMBEDDING_MODEL = config.vector.embedding_model    # gemini-embedding-001
 
 @dataclass
 class SearchFilters:
@@ -41,43 +48,109 @@ class QdrantVectorSearch:
     
     def __init__(self):
         self.client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
-        self.embedding_model = SentenceTransformer(EMBEDDING_MODEL)
+        self.embedding_service = GeminiEmbeddingService()
         self.collection_name = QDRANT_COLLECTION
         
-        # Verify collection exists
+        # Verify collection exists (will create if needed)
         self._verify_collection()
         
-        logger.info(f"Initialized Qdrant search for collection: {self.collection_name}")
+        logger.info(f"Initialized Qdrant search with Gemini embeddings")
+        logger.info(f"Collection: {self.collection_name}")
+        logger.info(f"Model: {EMBEDDING_MODEL}")
+        logger.info(f"Dimensions: {VECTOR_DIMENSION}")
     
     def _verify_collection(self):
-        """Verify that the collection exists"""
+        """Verify that the collection exists, create if needed"""
         try:
             collections = self.client.get_collections().collections
             exists = any(c.name == self.collection_name for c in collections)
             
             if not exists:
-                raise RuntimeError(f"Collection '{self.collection_name}' not found in Qdrant")
-            
-            # Get collection info
-            info = self.client.get_collection(self.collection_name)
-            logger.info(f"Collection '{self.collection_name}' has {info.points_count} points")
+                logger.info(f"Collection '{self.collection_name}' not found. Creating with {VECTOR_DIMENSION} dimensions...")
+                self._create_collection_sync()
+                logger.info(f"✅ Created collection '{self.collection_name}' with {VECTOR_DIMENSION} dimensions")
+            else:
+                # Verify dimensions match
+                try:
+                    info = self.client.get_collection(self.collection_name)
+                    existing_dims = info.config.params.vectors.size
+                    
+                    if existing_dims != VECTOR_DIMENSION:
+                        logger.warning(f"⚠️ Collection has {existing_dims} dimensions, need {VECTOR_DIMENSION}")
+                        logger.info("🔄 Will need to recreate collection for dimension compatibility")
+                    else:
+                        logger.info(f"✅ Collection '{self.collection_name}' has {info.points_count} points")
+                        
+                except Exception as info_error:
+                    logger.warning(f"Could not verify collection dimensions: {info_error}")
+                    # Use HTTP API fallback
+                    self._check_collection_via_http_sync()
             
         except Exception as e:
             logger.error(f"Failed to verify Qdrant collection: {e}")
             raise
     
-    def generate_embedding(self, text: str) -> List[float]:
-        """Generate embedding for search query"""
+    def _create_collection_sync(self):
+        """Create a new collection with proper configuration"""
+        from qdrant_client.models import VectorParams, Distance
+        
         try:
-            embedding = self.embedding_model.encode(
-                text,
-                convert_to_numpy=True,
-                normalize_embeddings=True
+            self.client.create_collection(
+                collection_name=self.collection_name,
+                vectors_config=VectorParams(
+                    size=VECTOR_DIMENSION,
+                    distance=Distance.COSINE  # Good for text embeddings
+                )
             )
-            return embedding.tolist()
+            logger.info(f"Created Qdrant collection: {self.collection_name}")
+        except Exception as e:
+            logger.error(f"Failed to create collection: {e}")
+            raise
+    
+    async def _create_collection(self):
+        """Create a new collection with proper configuration (async version)"""
+        self._create_collection_sync()
+    
+    def _check_collection_via_http_sync(self):
+        """Fallback HTTP check for collection stats"""
+        try:
+            import requests
+            response = requests.get(f"http://{QDRANT_HOST}:{QDRANT_PORT}/collections/{self.collection_name}")
+            if response.status_code == 200:
+                data = response.json()
+                result = data.get("result", {})
+                points_count = result.get("points_count", 0)
+                
+                # Check vector config
+                vector_config = result.get("config", {}).get("params", {}).get("vectors", {})
+                if isinstance(vector_config, dict):
+                    size = vector_config.get("size", 0)
+                    logger.info(f"Collection has {points_count} points with {size}D vectors (via HTTP)")
+                    
+                    if size != 0 and size != VECTOR_DIMENSION:
+                        logger.warning(f"⚠️ Dimension mismatch: found {size}, need {VECTOR_DIMENSION}")
+                else:
+                    logger.info(f"Collection has {points_count} points (via HTTP API)")
+            else:
+                logger.warning(f"HTTP API check failed: {response.status_code}")
+        except Exception as e:
+            logger.warning(f"HTTP API fallback failed: {e}")
+    
+    async def _check_collection_via_http(self):
+        """Async version of HTTP check"""
+        self._check_collection_via_http_sync()
+    
+    def generate_embedding(self, text: str) -> List[float]:
+        """Generate embedding for search query using Gemini"""
+        try:
+            return self.embedding_service.generate_query_embedding(text)
         except Exception as e:
             logger.error(f"Failed to generate embedding: {e}")
             raise
+    
+    def get_embedding_stats(self) -> Dict[str, Any]:
+        """Get embedding service usage statistics"""
+        return self.embedding_service.get_usage_stats()
     
     def build_filter(self, filters: SearchFilters) -> Optional[Filter]:
         """Build Qdrant filter from search filters"""
@@ -310,19 +383,198 @@ class QdrantVectorSearch:
             raise
     
     def get_stats(self) -> Dict[str, Any]:
-        """Get collection statistics"""
+        """Get collection statistics using HTTP API fallback"""
         try:
-            info = self.client.get_collection(self.collection_name)
+            # Try using HTTP API directly to avoid Pydantic validation issues
+            import requests
+            response = requests.get(f"http://{QDRANT_HOST}:{QDRANT_PORT}/collections/{self.collection_name}")
             
-            return {
-                "collection_name": self.collection_name,
-                "total_points": info.points_count,
-                "vectors_count": info.vectors_count,
-                "indexed_vectors_count": info.indexed_vectors_count or 0,
-                "status": info.status,
-                "segments_count": info.segments_count
-            }
+            if response.status_code == 200:
+                data = response.json()
+                result = data.get("result", {})
+                
+                return {
+                    "collection_name": self.collection_name,
+                    "total_points": result.get("points_count", 0),
+                    "indexed_vectors_count": result.get("indexed_vectors_count", 0),
+                    "status": result.get("status", "unknown"),
+                    "segments_count": result.get("segments_count", 0)
+                }
+            else:
+                raise Exception(f"HTTP request failed: {response.status_code}")
             
         except Exception as e:
             logger.error(f"Failed to get stats: {e}")
-            return {"error": str(e)}
+            return {
+                "collection_name": self.collection_name,
+                "total_points": 0,
+                "error": str(e)
+            }
+    
+    async def add_products_batch(self, products: List[Dict[str, Any]], batch_size: int = 20) -> int:
+        """Add multiple products to Qdrant in batches using batch embeddings"""
+        from qdrant_client.models import PointStruct, Batch
+        
+        total_added = 0
+        
+        try:
+            for i in range(0, len(products), batch_size):
+                batch = products[i:i + batch_size]
+                
+                # Prepare texts and payloads for batch processing
+                search_texts = []
+                payloads = []
+                product_ids = []
+                
+                for j, product in enumerate(batch):
+                    try:
+                        # Generate search text for embedding
+                        search_text = self._create_product_search_text(product)
+                        search_texts.append(search_text)
+                        
+                        # Prepare payload
+                        import json
+                        complete_payload = json.loads(json.dumps(product, default=str))
+                        
+                        # Ensure key fields are at top level with proper types
+                        complete_payload.update({
+                            "name": product.get("name", ""),
+                            "price": float(product.get("price", 0)),
+                            "category": product.get("category", ""),
+                            "brand": product.get("brand", ""),
+                            "available": product.get("available", True),
+                            "original_id": product.get("id", "")
+                        })
+                        
+                        payloads.append(complete_payload)
+                        product_ids.append(product.get("id", f"product_{i + j}"))
+                        
+                    except Exception as product_error:
+                        logger.error(f"Error preparing product {product.get('id')}: {product_error}")
+                        continue
+                
+                if search_texts:
+                    try:
+                        # Generate embeddings for all texts in batch
+                        embeddings = self.embedding_service.generate_batch_embeddings(
+                            search_texts, 
+                            task_type="retrieval_document"
+                        )
+                        
+                        # Create points for Qdrant
+                        points = []
+                        for idx, (embedding, payload, product_id) in enumerate(zip(embeddings, payloads, product_ids)):
+                            point = PointStruct(
+                                id=hash(product_id) % (2**31),  # Convert to int ID
+                                vector=embedding,
+                                payload=payload
+                            )
+                            points.append(point)
+                        
+                        if points:
+                            # Upload batch to Qdrant
+                            operation_result = self.client.upsert(
+                                collection_name=self.collection_name,
+                                points=points
+                            )
+                            
+                            total_added += len(points)
+                            logger.info(f"Added batch {i//batch_size + 1}: {len(points)} products (Total: {total_added})")
+                    
+                    except Exception as batch_error:
+                        logger.error(f"Error processing batch embeddings: {batch_error}")
+                        # Fall back to individual processing if batch fails
+                        for j, (text, payload, product_id) in enumerate(zip(search_texts, payloads, product_ids)):
+                            try:
+                                embedding = self.embedding_service.generate_embedding(text, task_type="retrieval_document")
+                                point = PointStruct(
+                                    id=hash(product_id) % (2**31),
+                                    vector=embedding,
+                                    payload=payload
+                                )
+                                
+                                self.client.upsert(
+                                    collection_name=self.collection_name,
+                                    points=[point]
+                                )
+                                total_added += 1
+                                
+                            except Exception as single_error:
+                                logger.error(f"Error processing individual product {product_id}: {single_error}")
+                                continue
+        
+        except Exception as e:
+            logger.error(f"Error in batch product addition: {e}")
+        
+        logger.info(f"✅ Successfully added {total_added} products to Qdrant")
+        return total_added
+    
+    async def _ensure_collection_exists(self):
+        """Ensure collection exists, create if needed"""
+        try:
+            # Check if collection exists
+            collections = self.client.get_collections().collections
+            exists = any(c.name == self.collection_name for c in collections)
+            
+            if not exists:
+                logger.info(f"Creating collection '{self.collection_name}' with {VECTOR_DIMENSION} dimensions...")
+                self._create_collection_sync()
+                logger.info(f"✅ Created collection '{self.collection_name}'")
+            else:
+                logger.info(f"✅ Collection '{self.collection_name}' already exists")
+        except Exception as e:
+            logger.error(f"Failed to ensure collection exists: {e}")
+            raise
+
+    async def clear_collection(self) -> bool:
+        """Clear all data from the collection for re-ingestion"""
+        try:
+            # Delete the collection
+            self.client.delete_collection(self.collection_name)
+            logger.info(f"🗑️ Deleted collection: {self.collection_name}")
+            
+            # Recreate the collection
+            await self._ensure_collection_exists()
+            logger.info(f"🆕 Recreated collection: {self.collection_name}")
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to clear collection: {e}")
+            return False
+    
+    def _create_product_search_text(self, product: Dict[str, Any]) -> str:
+        """Create searchable text from product data"""
+        text_parts = []
+        
+        # Add all searchable fields
+        for field in ["name", "description", "short_description", "brand", "category"]:
+            if product.get(field):
+                text_parts.append(str(product[field]))
+        
+        # Add attributes if available
+        if product.get("attributes"):
+            for key, value in product["attributes"].items():
+                if isinstance(value, (str, int, float)):
+                    text_parts.append(f"{key} {value}")
+        
+        # Extract additional searchable content from original document
+        if product.get("_original_doc"):
+            orig_doc = product["_original_doc"]
+            
+            # Add tags if available
+            if orig_doc.get("tags"):
+                for tag in orig_doc.get("tags", []):
+                    if isinstance(tag, dict) and tag.get("display"):
+                        text_parts.append(tag["display"])
+                    elif isinstance(tag, str):
+                        text_parts.append(tag)
+            
+            # Add additional descriptors from ONDC fields
+            if orig_doc.get("descriptor"):
+                desc = orig_doc["descriptor"]
+                for field in ["symbol", "manufacturer", "model"]:
+                    if desc.get(field):
+                        text_parts.append(str(desc[field]))
+        
+        return " ".join(text_parts)

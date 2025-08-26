@@ -18,9 +18,16 @@ class MongoDBClient:
         self.connection_string = connection_string or self._get_connection_string()
         self.client: Optional[AsyncIOMotorClient] = None
         self.database: Optional[AsyncIOMotorDatabase] = None
-        self.database_name = os.getenv("MONGODB_DATABASE", "catalog_db")
         
-        logger.info("MongoDB client initialized")
+        # Extract database name from DB_URI if available
+        db_uri = os.getenv("DB_URI")
+        if db_uri and '/' in db_uri:
+            # Extract database name from connection string: mongodb+srv://.../<database_name>?...
+            self.database_name = db_uri.split('/')[-1].split('?')[0]
+        else:
+            self.database_name = os.getenv("MONGODB_DATABASE", "catalog_db")
+        
+        logger.info(f"MongoDB client initialized with database: {self.database_name}")
     
     def _get_connection_string(self) -> str:
         """Build MongoDB connection string from environment variables"""
@@ -28,8 +35,8 @@ class MongoDBClient:
         is_development = os.getenv("IS_DEVELOPMENT", "true").lower() == "true"
         
         if is_development:
-            # Use direct URI for development
-            db_uri = os.getenv("DB_URI", "mongodb://localhost:27017/catalog_db")
+            # Use DB_URI in development (production DB connection)
+            db_uri = os.getenv("DB_URI") or os.getenv("MONGODB_URL", "mongodb://localhost:27017/catalog_db")
             return db_uri
         else:
             # Use credentials for production
@@ -48,7 +55,9 @@ class MongoDBClient:
         try:
             self.client = AsyncIOMotorClient(
                 self.connection_string,
-                serverSelectionTimeoutMS=5000,  # 5 second timeout
+                serverSelectionTimeoutMS=10000,  # 10 second timeout
+                connectTimeoutMS=10000,
+                socketTimeoutMS=10000,
                 maxPoolSize=50,  # Max connections in pool
                 minPoolSize=5,   # Min connections in pool
                 maxIdleTimeMS=30000,  # Max idle time
@@ -277,6 +286,15 @@ class MongoDBService:
             return None
     
     # Statistics and health
+    async def get_total_items_count(self) -> int:
+        """Get total count of items in catalog"""
+        try:
+            collection = self.client.get_collection("items")
+            return await collection.count_documents({"isDeleted": {"$ne": True}})
+        except Exception as e:
+            logger.error(f"Error getting total items count: {e}")
+            return 0
+    
     async def get_catalog_stats(self) -> Dict[str, Any]:
         """Get catalog statistics"""
         try:
